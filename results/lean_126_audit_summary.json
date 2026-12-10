@@ -1,0 +1,30 @@
+{
+  "foundation": "DASFoundations (Zero-Import Lean 4.35, Modules 1-8)",
+  "total_audited_theorems": 126,
+  "zero_axiom_count": 8,
+  "constructive_no_choice_count": 44,
+  "standard_three_axiom_count": 74,
+  "bad_or_custom_axiom_count": 0,
+  "module8_godel_evolution_theorem_count": 18,
+  "module8_theorems": [
+    "DASFoundations.GodelEvolutionAndContinualAGI.bool_agree_complement_one",
+    "DASFoundations.GodelEvolutionAndContinualAGI.godelDarwinGate_iff_strictPareto",
+    "DASFoundations.GodelEvolutionAndContinualAGI.strictPareto_irrefl",
+    "DASFoundations.GodelEvolutionAndContinualAGI.strictPareto_trans",
+    "DASFoundations.GodelEvolutionAndContinualAGI.strictPareto_asymm",
+    "DASFoundations.GodelEvolutionAndContinualAGI.strictPareto_lyapunov_decreases",
+    "DASFoundations.GodelEvolutionAndContinualAGI.antiGoodhart_rejects_train_overfit",
+    "DASFoundations.GodelEvolutionAndContinualAGI.evoLineage_sound_and_monotone",
+    "DASFoundations.GodelEvolutionAndContinualAGI.ttt_orthogonal_zero_forgetting",
+    "DASFoundations.GodelEvolutionAndContinualAGI.ttt_multi_step_zero_forgetting",
+    "DASFoundations.GodelEvolutionAndContinualAGI.ttt_exact_one_shot_fact_write",
+    "DASFoundations.GodelEvolutionAndContinualAGI.dgm_stepping_stone_exploration_priority",
+    "DASFoundations.GodelEvolutionAndContinualAGI.mdl_free_energy_simplicity_win",
+    "DASFoundations.GodelEvolutionAndContinualAGI.epistemic_curiosity_selects_high_uncertainty",
+    "DASFoundations.GodelEvolutionAndContinualAGI.no_free_lunch_complement_conservation",
+    "DASFoundations.GodelEvolutionAndContinualAGI.damped_plasticity_homeostasis_bound",
+    "DASFoundations.GodelEvolutionAndContinualAGI.mapElites_cell_monotone",
+    "DASFoundations.GodelEvolutionAndContinualAGI.mapElites_total_qd_monotone"
+  ],
+  "status": "PASS"
+}

@@ -1,0 +1,24 @@
+# Cloned upstream reference repositories (inspected locally, not duplicated into our repo)
+third_party_refs/
+
+# Large binary arenas & OpenEvolve program blobs (summary & JSON traces tracked in results/)
+results/arenas/*.tensegrity
+results/openevolve_db/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# LaTeX intermediates (keep .tex and final .pdf!)
+*.aux
+*.log
+*.toc
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+
+# OS
+.DS_Store
+Thumbs.db

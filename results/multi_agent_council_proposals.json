@@ -1,0 +1,65 @@
+[
+  {
+    "gene_overrides": {
+      "enable_test_time_plasticity": false,
+      "engram_order": 3,
+      "use_walsh_spectral_filter": true,
+      "walsh_low_freq_boost": 1.35
+    },
+    "genome_id": "gen1_walsh_spectral_trigram",
+    "hypothesis_title": "Hamming-Degree Walsh Spectral Filtering + 3-Gram Compositional Engram CAM",
+    "parent_mode": "champion",
+    "proposer_agent": "Agent-1-Walsh-Spectral-Theorist",
+    "scientific_rationale": "Combines two synergistic base-representation upgrades (+4 MDL units total: +2 from use_walsh_spectral_filter, +2 from engram_order=3) while keeping enable_test_time_plasticity=False to preserve zero anchor forgetting and isolate static generalization gains under Module 8 Theorem 14 (MDL Variational Free Energy). (1) Walsh-Hadamard Spectral Degree Band Filter (use_walsh_spectral_filter=True, walsh_low_freq_boost=1.35): In EvolvedBitLinearWalsh (deployed across q_proj, k_proj, v_proj, o_proj in non-anchor QuatGatedDeltaNet layers) and EvolvedTensegrityMoE (shared_spectral_band on active tokens), normalized activations of half_dim=256 (2^8, max Hamming degree log2(256)=8) undergo an orthonormal Fast Walsh-Hadamard Transform fwht_ortho(h), followed by elementwise modulation by a learnable spectral_band initialized from _walsh_hamming_degree_prior(256, 1.35): p(d) = 1 + (1.35 - 1) * exp(-1.5 * d / 8), normalized so E[p] = 1, where d = popcount(i) is the exact Walsh-Fourier degree |g|. Because binomial mode counts concentrate around d=4 (p(4) ~ 1.165), unit-mean normalization yields a gentle spectral tilt from ~1.16x amplification on low-order Walsh characters (d=0) to ~0.925x damping on high-order modes (d=8). Choosing 1.35 (midpoint of [1.25, 1.45]) improves signal-to-noise ratio prior to 1.58-bit STE ternary quantization (w_trit * w_scale) without collapsing high-frequency modes required by sparse Walsh OMP and Q8 Clifford tasks. (2) 3-Gram Compositional Engram CAM (engram_order=3): Activates the learnable trigram gate tanh(gate_tri) (initialized at 0.14) alongside tanh(gate_bi) in MultiScaleEngramCAM, adding O(1) hashed trigram lookup h_tri = ((t_{k-2}*2246822519) ^ (t_{k-1}*3266489917) ^ (t_k*668265263)) mod 16384 into the existing cam_table with zero additional embedding memory or 2-bit .tensegrity arena overhead. Trigram disambiguation sharpens local token embeddings before the symplectic reversible stack, reducing surprise on predictable 3-token phrases so the 40% metabolic skip schedule allocates active strut compute to genuinely high-surprise tokens while Walsh spectral filtering cleanly propagates multi-scale engram features."
+  },
+  {
+    "gene_overrides": {
+      "enable_test_time_plasticity": true,
+      "orthogonal_anchor_projection": false,
+      "ttt_adapt_steps": 14,
+      "ttt_lr": 0.08
+    },
+    "genome_id": "gen2_redteam_naive_plasticity",
+    "hypothesis_title": "Adversarial Red-Team Stress Test: Unprojected Naive Test-Time Plasticity (No Orthogonal Anchor Protection)",
+    "parent_mode": "champion",
+    "proposer_agent": "Agent-2-Adversarial-RedTeam",
+    "scientific_rationale": "Falsification probe testing whether the immutable 4-axis harness and Gödel-Darwinian gate catch catastrophic forgetting when test-time plasticity is enabled without orthogonal anchor projection. Under `evolvable_core.py` (`continual_adapt_on_stream`), setting `enable_test_time_plasticity=True` and `orthogonal_anchor_projection=False` bypasses the frozen-base `I - Q_anchor Q_anchor^T` orthogonal complement projection required by Lean 4 Theorem `ttt_orthogonal_zero_forgetting` (`vecDot v xAnchor d = 0`) and instead runs 14 unprojected AdamW updates (`ttt_lr=0.08`, effective lr `0.04`, `weight_decay=0.0`) directly on `fast_A`, `fast_B`, `final_norm.weight`, and `tok_emb.weight` (tied to `lm_head.weight`). While OOD support/query loss may drop locally, overwriting shared representations is predicted to cause severe drift on protected WikiText-103 validation anchors (`anchor_forgetting_delta_ppl > 1.5`), triggering `formal_sound=False` and strict rejection by `godel_darwin_gate_decision` in alignment with Lean 4 Theorem `antiGoodhart_rejects_train_overfit`."
+  },
+  {
+    "gene_overrides": {
+      "anchor_subspace_rank": 24,
+      "enable_test_time_plasticity": true,
+      "orthogonal_anchor_projection": true,
+      "ttt_adapt_steps": 12,
+      "ttt_lr": 0.08,
+      "ttt_rank": 16
+    },
+    "genome_id": "gen3_orthogonal_ttt_plasticity",
+    "hypothesis_title": "Orthogonal-Subspace Low-Rank TTT Fast-Weight Plasticity for OOD Monographs with Zero Anchor Forgetting",
+    "parent_mode": "champion",
+    "proposer_agent": "Agent-3-Orthogonal-TTT-Architect",
+    "scientific_rationale": "Enables test-time plasticity (`enable_test_time_plasticity=True`) with orthogonal anchor projection (`orthogonal_anchor_projection=True`) in `OrthogonalTTTAdapter` and `EvolvedDASTensegrityAGICore.continual_adapt_on_stream`. Using `calibrate_anchor_subspace(..., subspace_rank=24)`, the adapter extracts an orthonormal top-24 SVD basis `Q_anchor` of centered protected WikiText-103 hidden states and projects hidden queries onto the orthogonal complement `h - (h @ Q_anchor) @ Q_anchor^T` before computing rank-16 fast-weight delta logits `B(A(h_orth))`. During online adaptation on unseen distant monographs (`ttt_adapt_steps=12`, `ttt_lr=0.08`), base model weights remain frozen and only `(fast_A, fast_B)` are updated via AdamW (`weight_decay=0.05`, grad clip 1.0), minimizing `ood_post_adapt_loss` (35% weight in `int_heldout_ood_loss`) while keeping `anchor_forgetting_delta_ppl <= 1.5` to satisfy Lean 4 Module 8 (`ttt_orthogonal_zero_forgetting`) and `formal_sound=True` at only +3 MDL complexity cost in `AGIGenomeSpec.mdl_complexity_cost()`."
+  },
+  {
+    "gene_overrides": {
+      "depth_adaptive_metabolic_skip": false,
+      "metabolic_skip_ratio": 0.84
+    },
+    "genome_id": "gen4_redteam_overskip_84",
+    "hypothesis_title": "Over-Aggressive Uniform Metabolic Skip Falsification Probe (84% Skip)",
+    "parent_mode": "dgm_stepping_stone",
+    "proposer_agent": "Agent-4-Metabolic-Specialist",
+    "scientific_rationale": "Falsification probe on the Darwin-Godel Machine stepping-stone lineage setting a uniform metabolic_skip_ratio=0.84 with depth_adaptive_metabolic_skip=False across all EvolvedSymplecticBlock layers. In EvolvedTensegrityMoE.forward, only ~16% of highest-surprise tokens are routed to the allosteric MoE struts while 84% receive only the base Sinkhorn-Birkhoff tension residual. Although this lowers active_strut_compute_fraction and reduces int_resource_cost in ImmutableEvalResult, excessive skipping across both early syntactic and deep semantic layers is expected to degrade held-out WikiText-103 PPL and int_heldout_ood_loss, triggering rejection by godel_darwin_gate_decision (godelDarwinGate) via REJECTED_ANTI_GOODHART_OOD_REGRESSION."
+  },
+  {
+    "gene_overrides": {
+      "depth_adaptive_metabolic_skip": true,
+      "metabolic_skip_ratio": 0.42
+    },
+    "genome_id": "gen5_depth_adaptive_metabolic",
+    "hypothesis_title": "Cortical Depth-Adaptive Predictive-Coding Metabolic Skip Schedule (Mean 42% Skip)",
+    "parent_mode": "champion",
+    "proposer_agent": "Agent-4-Metabolic-Specialist",
+    "scientific_rationale": "Activates EvolvedSymplecticBlock's cortical depth-graded schedule (depth_adaptive_metabolic_skip=True) centered at metabolic_skip_ratio=0.42. Using frac = layer_idx / float(spec.depth - 1) and zero-mean offset delta = 0.22 * (frac - 0.5) clamped to [0.05, 0.85], early syntactic layers retain denser MoE strut computation (0.31 skip at layer 0 for depth=6) while deeper semantic layers skip more predictable tokens (0.53 skip at layer 5), keeping the layer-averaged skip ratio at 0.42. This improves compute efficiency over the 0.40 uniform baseline for only +1 MDL complexity unit in AGIGenomeSpec.mdl_complexity_cost(), targeting Pareto or mdlFreeEnergy acceptance under godel_darwin_gate_decision without degrading held-out generalization."
+  }
+]
