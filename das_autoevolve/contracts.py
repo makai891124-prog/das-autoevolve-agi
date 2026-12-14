@@ -149,8 +149,9 @@ class ImmutableEvalResult:
             4. Catastrophic forgetting on protected WikiText-103 anchors did NOT exceed `max_forgetting_ppl`!
         """
         self.int_train_loss = int(round(self.train_loss * 1000))
-        # Combined external generalization objective: held-out WikiText-103 test loss + post-TTT OOD loss
-        combined_ood = 0.65 * self.heldout_test_loss + 0.35 * self.ood_post_adapt_loss
+        # Combined external generalization objective: held-out VALIDATION loss + post-TTT OOD loss
+        # (never select candidates on heldout_test_loss, which stays strictly blind for final reporting!)
+        combined_ood = 0.65 * self.heldout_val_loss + 0.35 * self.ood_post_adapt_loss
         self.int_heldout_ood_loss = int(round(combined_ood * 1000))
         # Physical hardware cost: active strut compute % + arena KiB / 64 + forgetting penalty
         arena_term = self.packed_arena_bytes // (64 * 1024)

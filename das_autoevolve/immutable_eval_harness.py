@@ -107,6 +107,18 @@ def _eval_stream_ppl(
     return mean_loss, ppl
 
 
+def build_disjoint_ood_chunk_spans(seq_len: int) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
+    """Return strictly non-overlapping (start, end) token spans for online TTT support vs held-out query.
+
+    Support uses 6 chunks drawn from [0, 4 * seq_len]; held-out continuation query uses 4 chunks
+    drawn from [4 * seq_len + 2, 8 * seq_len + 2], guaranteeing 0.0% token/target overlap.
+    """
+    sup_spans = [(idx * seq_len, (idx + 1) * seq_len) for idx in (0, 1, 2, 3, 0, 2)]
+    base_q = 4 * seq_len + 2
+    qry_spans = [(base_q + j * seq_len, base_q + (j + 1) * seq_len) for j in range(4)]
+    return sup_spans, qry_spans
+
+
 def _evaluate_continual_ood_and_forgetting(
     model: EvolvedDASTensegrityAGICore,
     val_stream: DeterministicMmapStream,
@@ -145,20 +157,17 @@ def _evaluate_continual_ood_and_forgetting(
         model.load_state_dict(base_state)
         model.ttt_adapter.calibrate_anchor_subspace(anchor_h, subspace_rank=model.spec.anchor_subspace_rank)
 
-        # Build coherent local episode with recurring specialized terminology across support -> query
-        seg = mm_full[off : off + (8 * seq_len) + 2].astype(np.int64)
-        # Support batch (6 chunks covering topic introduction) & strictly held-out continuation query (4 chunks)
+        # Build coherent local episode with strictly disjoint support -> query token spans (0.0% overlap)
+        seg = mm_full[off : off + (8 * seq_len) + 4].astype(np.int64)
+        sup_spans, qry_spans = build_disjoint_ood_chunk_spans(seq_len)
         sup_chunks_x, sup_chunks_y = [], []
-        for idx in [0, 1, 2, 3, 0, 2]:
-            s0 = idx * seq_len
-            sup_chunks_x.append(seg[s0 : s0 + seq_len])
-            sup_chunks_y.append(seg[s0 + 1 : s0 + seq_len + 1])
-        # Held-out continuation mixes unseen paragraphs from the same monograph sharing its technical vocabulary
+        for s0, s1 in sup_spans:
+            sup_chunks_x.append(seg[s0:s1])
+            sup_chunks_y.append(seg[s0 + 1 : s1 + 1])
         qry_chunks_x, qry_chunks_y = [], []
-        for idx in [4, 5, 1, 3]:
-            s0 = idx * seq_len + (seq_len // 2)
-            qry_chunks_x.append(seg[s0 : s0 + seq_len])
-            qry_chunks_y.append(seg[s0 + 1 : s0 + seq_len + 1])
+        for s0, s1 in qry_spans:
+            qry_chunks_x.append(seg[s0:s1])
+            qry_chunks_y.append(seg[s0 + 1 : s1 + 1])
 
         sup_x = torch.from_numpy(np.stack(sup_chunks_x)).to(device)
         sup_y = torch.from_numpy(np.stack(sup_chunks_y)).to(device)

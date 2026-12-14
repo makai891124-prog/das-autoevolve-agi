@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import unittest
 import torch
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from das_autoevolve.contracts import AGIGenomeSpec, ImmutableEvalResult, godel_darwin_gate_decision
 from das_autoevolve.evolvable_core import OrthogonalTTTAdapter
+from das_autoevolve.immutable_eval_harness import build_disjoint_ood_chunk_spans
 
 
 def _dummy_eval(gid: str, ood_int: int, res_int: int, mdl_int: int, sound: bool, forget_ppl: float = 0.0) -> ImmutableEvalResult:
@@ -95,7 +97,44 @@ def test_orthogonal_ttt_zero_projection_on_anchor_span() -> None:
     assert float(delta_novel.abs().max().item()) > 1e-2
 
 
+def test_ood_support_and_query_spans_strictly_disjoint() -> None:
+    for seq_len in (64, 128, 256):
+        sup_spans, qry_spans = build_disjoint_ood_chunk_spans(seq_len)
+        sup_tokens = set()
+        for s0, s1 in sup_spans:
+            sup_tokens.update(range(s0, s1 + 1))  # include input + next-token target
+        qry_tokens = set()
+        for q0, q1 in qry_spans:
+            qry_tokens.update(range(q0, q1 + 1))
+        assert sup_tokens.isdisjoint(qry_tokens), f"Overlap detected at seq_len={seq_len}"
+
+
+def test_selection_coordinate_excludes_heldout_test_loss() -> None:
+    spec = AGIGenomeSpec(genome_id="g_val_only", parent_id="root", generation=1)
+    r_low_test = _dummy_eval("a", ood_int=0, res_int=40, mdl_int=100, sound=True)
+    r_high_test = _dummy_eval("b", ood_int=0, res_int=40, mdl_int=100, sound=True)
+    r_low_test.heldout_val_loss = 4.75
+    r_high_test.heldout_val_loss = 4.75
+    r_low_test.heldout_test_loss = 1.25
+    r_high_test.heldout_test_loss = 99.50
+    r_low_test.finalize_lean_coordinates(spec)
+    r_high_test.finalize_lean_coordinates(spec)
+    assert r_low_test.int_heldout_ood_loss == r_high_test.int_heldout_ood_loss
+
+
+class TestAutoEvolveInvariants(unittest.TestCase):
+    def test_01_anti_goodhart_gate(self) -> None:
+        test_anti_goodhart_gate_rejects_unsound_and_ood_regression()
+
+    def test_02_orthogonal_ttt_anchor_projection(self) -> None:
+        test_orthogonal_ttt_zero_projection_on_anchor_span()
+
+    def test_03_disjoint_ood_support_and_query_spans(self) -> None:
+        test_ood_support_and_query_spans_strictly_disjoint()
+
+    def test_04_selection_excludes_heldout_test_loss(self) -> None:
+        test_selection_coordinate_excludes_heldout_test_loss()
+
+
 if __name__ == "__main__":
-    test_anti_goodhart_gate_rejects_unsound_and_ood_regression()
-    test_orthogonal_ttt_zero_projection_on_anchor_span()
-    print("ALL_AUTOEVOLVE_INVARIANT_TESTS_PASSED")
+    unittest.main()
