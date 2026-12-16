@@ -32,9 +32,11 @@ from tensegrity_lm import (
     QuatGatedDeltaNet,
     QuatGroupedAnchorAttention,
     RMSNorm,
-    _SymplecticReversibleStackFn,
+    train_coupling_stack,
     fwht_ortho,
     sinkhorn_birkhoff,
+    causal_surprise_mask,
+    route_experts,
 )
 from .contracts import AGIGenomeSpec
 
@@ -165,20 +167,7 @@ class EvolvedTensegrityMoE(nn.Module):
         tension_flow = torch.einsum("ij,btjd->btid", M_birk, x_streams).reshape(B, T, C)
         base_out = self.tension_scale * (tension_flow - x)
 
-        pred = torch.cat([x[:, :1, :], x[:, :-1, :]], dim=1) if T > 1 else torch.zeros_like(x)
-        surprise = (x - pred).abs().mean(dim=-1)
-
-        if self.metabolic_skip_ratio > 0.0 and T >= 4:
-            k_keep = max(1, int(round((1.0 - self.metabolic_skip_ratio) * (B * T))))
-            flat_s = surprise.reshape(-1)
-            if k_keep < B * T:
-                thresh = torch.topk(flat_s, k_keep, largest=True).values.min()
-                active_mask = flat_s >= thresh
-            else:
-                active_mask = torch.ones_like(flat_s, dtype=torch.bool)
-        else:
-            active_mask = torch.ones(B * T, device=x.device, dtype=torch.bool)
-
+        active_mask = causal_surprise_mask(x, self.metabolic_skip_ratio).reshape(-1)
         self.last_active_token_fraction = float(active_mask.float().mean().item())
         x_flat = x.reshape(B * T, C)
         active_idx = torch.nonzero(active_mask, as_tuple=False).squeeze(-1)
@@ -187,8 +176,7 @@ class EvolvedTensegrityMoE(nn.Module):
 
         x_act = x_flat.index_select(0, active_idx)
         logits = self.router(x_act)
-        top_w, top_i = torch.topk(logits, self.top_k, dim=-1)
-        top_w = F.softmax(top_w, dim=-1)
+        top_w, top_i = route_experts(logits, self.top_k)
         kappa = self.allosteric_cofactor(x_act)
 
         u_w_eff = torch.stack([
@@ -263,8 +251,8 @@ class EvolvedSymplecticBlock(nn.Module):
                     setattr(self.f_seq, proj_name, new_proj)
 
         # Depth-adaptive cortical metabolic skip: lower syntactic layers retain higher active ratio,
-        # upper semantic layers skip more predictable tokens while keeping exact mean skip == spec.metabolic_skip_ratio!
-        if spec.depth_adaptive_metabolic_skip and spec.depth > 1:
+        # upper layers use larger trailing-rank thresholds. Actual activity is data-dependent.
+        if spec.depth_adaptive_metabolic_skip and spec.depth > 1 and 0 < spec.metabolic_skip_ratio < 1:
             frac = layer_idx / float(spec.depth - 1)  # 0.0 -> 1.0
             delta = 0.22 * (frac - 0.5)  # mean across layers is identically 0!
             layer_skip = min(max(spec.metabolic_skip_ratio + delta, 0.05), 0.85)
@@ -375,15 +363,33 @@ class OrthogonalTTTAdapter(nn.Module):
             self.fast_bias.zero_()
         self.active = False
 
+    @staticmethod
+    def _prefix_contexts(residuals: torch.Tensor) -> torch.Tensor:
+        """Return (B,T,D) prefix means, or independent one-token contexts (N,D)."""
+        if residuals.ndim == 2:
+            return residuals.float()
+        if residuals.ndim != 3:
+            raise ValueError("expected (N,D) or (B,T,D) residuals")
+        counts = torch.arange(1, residuals.size(1) + 1, device=residuals.device)
+        return residuals.float().cumsum(dim=1) / counts[:, None]
+
     @torch.no_grad()
     def calibrate_anchor_subspace(self, hidden_samples: torch.Tensor, subspace_rank: int = 24) -> None:
-        """Computes top-`subspace_rank` orthonormal basis `Q_anchor` of protected anchor hidden states."""
-        hs = hidden_samples.detach().float()
+        """Fit PCA across tokens but calibrate directional scores within each window.
+
+        Pass (B,T,D) to retain window boundaries. Flat (N,D) input denotes N
+        independent observations, never implicitly regrouped into length 128.
+        """
+        if hidden_samples.ndim not in (2, 3) or hidden_samples.size(-1) != self.dim or not hidden_samples.numel():
+            raise ValueError("expected nonempty anchor samples of shape (N,D) or (B,T,D)")
+        if subspace_rank < 1:
+            raise ValueError("subspace_rank must be positive")
+        hs = hidden_samples.detach().float().reshape(-1, self.dim)
         mu = hs.mean(dim=0, keepdim=True)
         hs_c = hs - mu
         cov = torch.matmul(hs_c.T, hs_c) / max(hs_c.shape[0], 1)
         eigvals, eigvecs = torch.linalg.eigh(cov)
-        r = min(subspace_rank, self.dim - 4)
+        r = min(subspace_rank, max(1, self.dim - 4))
         # Top-r eigenvectors (eigh returns ascending order)
         Q = eigvecs[:, -r:].flip(dims=[1]).contiguous()
         res = hs_c - torch.matmul(torch.matmul(hs_c, Q), Q.T)
@@ -394,19 +400,12 @@ class OrthogonalTTTAdapter(nn.Module):
         self.anchor_Q = Q
         self.anchor_orth_rms = orth_rms
         self.anchor_orth_max = orth_max
-        if res.shape[0] >= 128 and (res.shape[0] % 128 == 0):
-            seq_orth = res.view(-1, 128, self.dim).mean(dim=1)
-        else:
-            seq_orth = res
-        self.anchor_samples_orth = F.normalize(seq_orth, p=2, dim=-1)
+        contexts = self._prefix_contexts(res.reshape(hidden_samples.shape))
+        self.anchor_samples_orth = F.normalize(contexts.reshape(-1, self.dim), p=2, dim=-1)
 
     @torch.no_grad()
     def calibrate_episode_levy_direction(self, support_h: torch.Tensor) -> None:
-        """Computes the 1D unit orthogonal topic direction `u_ep` of the novel episode on S^{d-1}
-        and records the exact 100% maximum sequence-context directional cosine across all protected
-        anchor windows! By Levy's concentration of measure on S^{511}, unrelated anchor windows have
-        max cosine ~0.20, while unseen continuation windows of the SAME novel monograph achieve ~0.90!
-        """
+        """Estimate one direction on completed support and bound calibration prefix cosines."""
         sup_orth = self.project_orthogonal(support_h.float(), use_projection=True)
         sup_ctx = sup_orth.mean(dim=-2) if sup_orth.ndim == 3 else sup_orth
         u_ep = F.normalize(sup_ctx.mean(dim=0, keepdim=True), p=2, dim=-1).T  # (dim, 1)
@@ -421,10 +420,11 @@ class OrthogonalTTTAdapter(nn.Module):
     def project_orthogonal(self, h: torch.Tensor, use_projection: bool = True) -> torch.Tensor:
         if not use_projection or self.anchor_Q.numel() == 0:
             return h
-        hc = h - self.anchor_mean.to(h.dtype)
-        Q = self.anchor_Q.to(h.dtype)
-        coeffs = torch.matmul(hc, Q)
-        return hc - torch.matmul(coeffs, Q.T)
+        with torch.amp.autocast(h.device.type, enabled=False):
+            hc = h.float() - self.anchor_mean.float()
+            Q = self.anchor_Q.float()
+            coeffs = torch.matmul(hc, Q)
+            return (hc - torch.matmul(coeffs, Q.T)).to(h.dtype)
 
     def forward_delta_logits(self, h: torch.Tensor, use_projection: bool = True) -> torch.Tensor:
         if not self.active:
@@ -434,12 +434,10 @@ class OrthogonalTTTAdapter(nn.Module):
         low_rank_out = F.linear(mid, self.fast_B.to(h.dtype))
         if use_projection and self.anchor_Q.numel() > 0:
             if self.levy_directional and self.episode_dir.numel() > 0:
-                # Round-3 Evolved 1D Levy Contextual-Direction Dead-Zone Gate on S^{d-1}:
-                # Exact 0.0 on 100% of protected anchor windows; strongly active (~1.0) on novel monograph!
-                ctx_vec = h_eff.float().mean(dim=-2, keepdim=True) if h_eff.ndim == 3 else h_eff.float()
-                ctx_unit = F.normalize(ctx_vec, p=2, dim=-1)
-                dir_cos = torch.matmul(ctx_unit, self.episode_dir.float())  # (B, 1, 1) or (N, 1)
-                bound = float(self.episode_anchor_dir_max.item()) * 1.01
+                with torch.amp.autocast(h.device.type, enabled=False):
+                    ctx_unit = F.normalize(self._prefix_contexts(h_eff), p=2, dim=-1)
+                    dir_cos = torch.matmul(ctx_unit, self.episode_dir.float())  # (B,T,1) or (N,1)
+                bound = self.episode_anchor_dir_max.float() * 1.01
                 margin = 0.08
                 gate = torch.tanh(F.relu(dir_cos - bound) / margin).to(h.dtype)
                 return gate * (low_rank_out + self.fast_bias.to(h.dtype))
@@ -487,8 +485,7 @@ class EvolvedDASTensegrityAGICore(nn.Module):
         x = self.tok_emb(input_ids) + self.engram_cam(input_ids)
         x1, x2 = torch.chunk(x, 2, dim=-1)
         if torch.is_grad_enabled():
-            params = [p for blk in self.blocks for p in blk.parameters()]
-            y1, y2 = _SymplecticReversibleStackFn.apply(x1, x2, self.blocks, *params)
+            y1, y2 = train_coupling_stack(x1, x2, self.blocks)
         else:
             y1, y2 = x1, x2
             for blk in self.blocks:
@@ -536,8 +533,8 @@ class EvolvedDASTensegrityAGICore(nn.Module):
 
         if self.spec.orthogonal_anchor_projection:
             # Freeze base model; compute domain lexical log-prior shift + damped orthogonal low-rank TTT!
-            for p in self.parameters():
-                p.requires_grad_(False)
+            # Detached support states and logits isolate this update, without
+            # overwriting the caller’s frozen-parameter policy on the backbone.
             with torch.no_grad():
                 h_fixed = self.extract_hidden(support_x).detach()
                 if self.ttt_adapter.levy_directional:
@@ -580,8 +577,6 @@ class EvolvedDASTensegrityAGICore(nn.Module):
                 opt.step()
                 end_loss = float(loss.item())
 
-            for p in self.parameters():
-                p.requires_grad_(True)
             return {"support_start_loss": start_loss, "support_end_loss": end_loss}
         else:
             # Naive unprojected continual fine-tuning (no orthogonal anchor protection!)

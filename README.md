@@ -1,5 +1,7 @@
 # DAS-AutoEvolve-AGI (`das-autoevolve-agi`)
 
+> **因果性修复** · [数学证明、回归与独立保护评估](research/math-fixes-2026-12/REPORT.md)。请配套更新相邻的 [das-tensegrity-os](https://github.com/makai891124-prog/das-tensegrity-os)。下列 G0–G10 数据与旧门禁结果均属历史记录。新实验请用 v2 独立留出评估，不能用原评分证明零遗忘。
+
 **Gödel-Safe Multi-Agent Autonomous Scientific Discovery & Self-Evolving Cognitive Architecture**
 
 **基于 126 条零外部导入 Lean 4 定理、四大主流开源进化架构融合（`OpenEvolve` + `autoresearch` + `Darwin Gödel Machine` + `AI-Scientist-v2` 范式）与本机全量 56.03 GiB `Qwen4-35B-A3B-FP8` 在线快权重闭环的哥德尔安全多智能体全自动科研与自进化通用认知系统**
